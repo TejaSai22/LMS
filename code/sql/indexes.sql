@@ -29,3 +29,10 @@ CREATE INDEX idx_grade_enrollment ON Grade (EnrollmentID);
 CREATE INDEX idx_offering_term ON CourseOffering (TermID);
 CREATE INDEX idx_offering_instructor ON CourseOffering (InstructorID);
 CREATE INDEX idx_offering_course ON CourseOffering (CourseID);
+
+-- 7. Tables added for UR-5, UR-9 and BR-9
+CREATE INDEX idx_userrole_role ON UserRole (Role);
+CREATE INDEX idx_offeringstaff_user ON OfferingStaff (UserID);
+CREATE INDEX idx_quizattempt_student ON QuizAttempt (StudentID);
+CREATE INDEX idx_assignment_offering ON Assignment (OfferingID);
+CREATE INDEX idx_quiz_offering ON Quiz (OfferingID);

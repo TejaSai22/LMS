@@ -1,7 +1,7 @@
 -- Create the QuizAttempt table
 CREATE TABLE QuizAttempt (
     AttemptID SERIAL PRIMARY KEY,
-    QuizID INTEGER NOT NULL REFERENCES Quiz(QuizID),
+    QuizID INTEGER NOT NULL REFERENCES Quiz(QuizID) ON DELETE CASCADE,
     StudentID INTEGER NOT NULL REFERENCES "User"(UserID),
     AttemptNumber INTEGER NOT NULL CHECK (AttemptNumber > 0),
     StartTime TIMESTAMP NOT NULL,

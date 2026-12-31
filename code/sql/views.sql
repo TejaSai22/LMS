@@ -24,7 +24,7 @@ JOIN Course c ON co.CourseID = c.CourseID
 JOIN Term t ON co.TermID = t.TermID
 LEFT JOIN Grade g ON e.EnrollmentID = g.EnrollmentID
 WHERE
-    u.Role = 'Student';
+    fn_HasRole(u.UserID, 'Student');
 
 -- 2. Course Performance View
 -- Aggregates assignment scores to show average performance per course offering
@@ -67,3 +67,57 @@ WHERE
     AND t.IsActive = TRUE
 GROUP BY
     u.UserID, u.FirstName, u.LastName, t.TermName;
+
+-- 4. Official Submission View (BR-7)
+-- Every version is kept; the official one is the last submission on or before the deadline.
+-- If a student only submitted late, the latest late submission is used.
+CREATE OR REPLACE VIEW v_OfficialSubmission AS
+SELECT DISTINCT ON (s.AssignmentID, s.StudentID)
+    s.SubmissionID,
+    s.AssignmentID,
+    s.StudentID,
+    s.VersionNumber,
+    s.SubmissionDate,
+    s.IsLate,
+    s.Score,
+    s.GradedDate,
+    s.GradedByID
+FROM Submission s
+JOIN Assignment a ON a.AssignmentID = s.AssignmentID
+ORDER BY
+    s.AssignmentID,
+    s.StudentID,
+    (s.SubmissionDate <= a.DueDate) DESC,
+    s.SubmissionDate DESC,
+    s.VersionNumber DESC;
+
+-- 5. Late Submission Log (BR-5, UR-11)
+-- Records how late each late submission was.
+CREATE OR REPLACE VIEW v_LateSubmission AS
+SELECT
+    s.SubmissionID,
+    s.StudentID,
+    s.AssignmentID,
+    a.Title AS AssignmentTitle,
+    a.DueDate,
+    s.SubmissionDate,
+    s.SubmissionDate - a.DueDate AS DelayPeriod,
+    CEIL(EXTRACT(EPOCH FROM (s.SubmissionDate - a.DueDate)) / 86400)::INTEGER AS DaysLate
+FROM Submission s
+JOIN Assignment a ON a.AssignmentID = s.AssignmentID
+WHERE s.IsLate;
+
+-- 6. Calculated Grade View (UR-6, BR-8)
+-- Weighted course grade computed from graded assessments, next to the recorded final grade.
+CREATE OR REPLACE VIEW v_CalculatedGrade AS
+SELECT
+    e.EnrollmentID,
+    e.StudentID,
+    e.OfferingID,
+    e.Status,
+    fn_CalculateFinalGrade(e.EnrollmentID) AS CalculatedNumericGrade,
+    fn_LetterGrade(fn_CalculateFinalGrade(e.EnrollmentID)) AS CalculatedLetterGrade,
+    g.NumericGrade AS RecordedNumericGrade,
+    g.LetterGrade AS RecordedLetterGrade
+FROM Enrollment e
+LEFT JOIN Grade g ON g.EnrollmentID = e.EnrollmentID;

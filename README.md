@@ -2,18 +2,58 @@
 
 ## Table of Contents
 - [Summary](#summary)
+- [Quick Start](#quick-start)
 - [Introduction](#introduction)
 - [Objectives and Scope](#objectives-and-scope)
 - [User Requirements](#user-requirements)
 - [Business Rules](#business-rules)
 - [Entity-Relationship Diagram (ERD)](#entity-relationship-diagram-erd)
 - [Data Dictionary](#data-dictionary)
+- [Business Rule Enforcement](#business-rule-enforcement)
+- [Differences from the Submitted Final Report](#differences-from-the-submitted-final-report)
 - [Choice of DBMS](#choice-of-dbms)
 - [AI Use Disclosure Statement](#ai-use-disclosure-statement)
 
 ## Summary
 
 This project outlines the construction of a large-scale database system for an Online Learning Management System (LMS) to automate online courses, instructor management, student enrollment, assignments, quizzes, and grades. The system will provide educational institutions with a single, secure platform for managing all online learning activities. Using PostgreSQL as the DBMS, the project will be enterprise-level with role-based access control, multi-user concurrency support, management of multimedia material, and the ability to report comprehensively. The database will be capable of handling the whole process of learning from course setup to the admission of students through to examination distribution and grading management, with data integrity and optimal performance for all stakeholders.
+
+## Quick Start
+
+```bash
+docker compose up -d
+```
+
+```bash
+psql -h localhost -U postgres -d lms_db -v ON_ERROR_STOP=1 -f code/sql/setup.sql
+```
+
+```bash
+psql -h localhost -U postgres -d lms_db -f code/sql/test_business_rules.sql
+```
+
+```bash
+psql -h localhost -U postgres -d lms_db -f code/sql/analysis_queries.sql
+```
+
+- No local `psql`? Run the same files inside the container, e.g. `docker compose exec db psql -U postgres -d lms_db -v ON_ERROR_STOP=1 -f code/sql/setup.sql` (the repo is mounted at `/app`).
+- The database password defaults to `postgres` and the host port to `5432`. Set `POSTGRES_PASSWORD` and/or `LMS_DB_PORT` (for example `LMS_DB_PORT=5433` if a local PostgreSQL already uses 5432) before `docker compose up`.
+- `setup.sql` builds everything in order: tables, functions, views, indexes, triggers, then the seed data (`seed_final.sql`, `seed_extended.sql`, `add_ungraded.sql`). It must run against an empty database.
+- `test_business_rules.sql` tries to break every business rule and prints a PASS/FAIL table (51 tests). It rolls back, so the data is unchanged.
+- `count_records.sql` shows the row count of every table.
+- Backend (optional): copy `code/backend/.env.example` to `code/backend/.env`, fill in your values, run `npm install` and `node server.js` in `code/backend`.
+
+| File (`code/sql/`) | Purpose |
+|---|---|
+| `schema/01_user.sql` ... `schema/16_quiz_question.sql` | One file per table |
+| `functions.sql` | Role checks, admin override, letter-grade and weighted final-grade functions |
+| `views.sql` | Transcript, course performance, instructor load, official submission, late submissions, calculated grades |
+| `indexes.sql` | Performance indexes |
+| `triggers.sql` | Business rule enforcement (BR-1 to BR-12, UR-5) |
+| `create_schema.sql` / `setup.sql` | Schema only / schema plus all seed data |
+| `seed_final.sql`, `seed_extended.sql`, `add_ungraded.sql` | Sample data |
+| `analysis_queries.sql` | The five report queries (Final Report, Section 2.2) |
+| `test_business_rules.sql` | Automated rule tests |
 
 ## Introduction
 
@@ -226,7 +266,7 @@ The LMS database consists of 12 core entities organized around academic operatio
 | StudentID      | INTEGER   | -      | FK (User), NOT NULL                     | Reference to student user                 |
 | OfferingID     | INTEGER   | -      | FK (CourseOffering), NOT NULL           | Reference to course offering              |
 | EnrollmentDate | TIMESTAMP | -      | NOT NULL, DEFAULT CURRENT_TIMESTAMP     | Date student enrolled                     |
-| Status         | ENUM      | -      | NOT NULL, DEFAULT 'Enrolled'            | Status: 'Enrolled', 'Dropped', 'Completed', 'Withdrawn' |
+| Status         | ENUM      | -      | NOT NULL, DEFAULT 'Enrolled'            | Status: 'Pending', 'Enrolled', 'Dropped', 'Completed', 'Withdrawn' |
 | DropDate       | TIMESTAMP | -      | NULL                                    | Date enrollment was dropped (if applicable) |
 |                |           |        | UNIQUE (StudentID, OfferingID)          | Prevents duplicate enrollments            |
 
@@ -325,9 +365,90 @@ The LMS database consists of 12 core entities organized around academic operatio
 | GradeID      | INTEGER   | -      | PK, NOT NULL, AUTO_INCREMENT            | Unique identifier for grade record        |
 | EnrollmentID | INTEGER   | -      | FK (Enrollment), NOT NULL, UNIQUE       | Reference to enrollment (one grade per enrollment) |
 | NumericGrade | DECIMAL   | (5,2)  | NULL, CHECK (NumericGrade >= 0 AND NumericGrade <= 100) | Calculated numeric grade                |
-| LetterGrade  | VARCHAR   | 5      | NULL                                    | Letter grade (A, A-, B+, etc.)            |
+| LetterGrade  | VARCHAR   | 5      | NULL, CHECK (LetterGrade IN ('A','A-','B+','B','B-','C+','C','D','F')) | Letter grade on the institutional scale |
 | GradeDate    | TIMESTAMP | -      | NULL                                    | Date grade was finalized                  |
 | Comments     | TEXT      | -      | NULL                                    | Additional comments from instructor       |
+
+### Entity: CoursePrerequisite
+
+| Attribute      | Data Type | Length | Constraints                         | Description                              |
+|----------------|-----------|--------|-------------------------------------|------------------------------------------|
+| PrerequisiteID | INTEGER   | -      | PK, NOT NULL, AUTO_INCREMENT        | Unique identifier for prerequisite record |
+| CourseID       | INTEGER   | -      | FK (Course), NOT NULL               | The course that has the requirement      |
+| PrereqCourseID | INTEGER   | -      | FK (Course), NOT NULL               | The course that must be passed first     |
+|                |           |        | UNIQUE (CourseID, PrereqCourseID)   | Prevents duplicate prerequisite rules    |
+|                |           |        | CHECK (CourseID <> PrereqCourseID)  | Prevents self-reference                  |
+
+### Entity: UserRole (BR-9)
+
+| Attribute    | Data Type | Length | Constraints                              | Description                                  |
+|--------------|-----------|--------|------------------------------------------|----------------------------------------------|
+| UserID       | INTEGER   | -      | PK, FK (User), NOT NULL, ON DELETE CASCADE | User holding the additional role           |
+| Role         | ENUM      | -      | PK, NOT NULL                             | 'Student', 'Instructor', 'TA', 'Admin'       |
+| AssignedDate | TIMESTAMP | -      | NOT NULL, DEFAULT CURRENT_TIMESTAMP      | When the role was granted                    |
+
+A user's primary role stays in `User.Role`; this table holds any additional roles (for example a student who is also a TA).
+
+### Entity: OfferingStaff (UR-9)
+
+| Attribute       | Data Type | Length | Constraints                                  | Description                         |
+|-----------------|-----------|--------|----------------------------------------------|-------------------------------------|
+| OfferingStaffID | INTEGER   | -      | PK, NOT NULL, AUTO_INCREMENT                 | Unique identifier                   |
+| OfferingID      | INTEGER   | -      | FK (CourseOffering), NOT NULL, ON DELETE CASCADE | Course offering                 |
+| UserID          | INTEGER   | -      | FK (User), NOT NULL                          | Co-instructor or teaching assistant |
+| StaffRole       | ENUM      | -      | NOT NULL                                     | 'Instructor' or 'TA'                |
+|                 |           |        | UNIQUE (OfferingID, UserID)                  | One staff entry per person per offering |
+
+`CourseOffering.InstructorID` remains the primary instructor in charge (BR-4).
+
+### Entity: QuizQuestion (UR-5)
+
+| Attribute      | Data Type | Length | Constraints                                  | Description                                  |
+|----------------|-----------|--------|----------------------------------------------|----------------------------------------------|
+| QuestionID     | INTEGER   | -      | PK, NOT NULL, AUTO_INCREMENT                 | Unique identifier                            |
+| QuizID         | INTEGER   | -      | FK (Quiz), NOT NULL, ON DELETE CASCADE       | Quiz the question belongs to                 |
+| QuestionText   | TEXT      | -      | NOT NULL                                     | The question                                 |
+| QuestionType   | ENUM      | -      | NOT NULL                                     | 'MultipleChoice', 'TrueFalse', 'Essay', 'FileUpload' |
+| OptionsJSON    | JSON      | -      | NULL                                         | Answer choices for objective questions       |
+| CorrectAnswer  | VARCHAR   | 500    | NULL; required for MultipleChoice/TrueFalse  | Answer key used for automatic scoring        |
+| Points         | DECIMAL   | (5,2)  | NOT NULL, CHECK (Points > 0)                 | Points for a correct answer                  |
+| SequenceNumber | INTEGER   | -      | NOT NULL, CHECK (SequenceNumber > 0)         | Order within the quiz                        |
+|                |           |        | UNIQUE (QuizID, SequenceNumber)              | Unique ordering per quiz                     |
+
+Students' answers go in `QuizAttempt.ResponsesJSON` as `{"<QuestionID>": "<answer>"}`. When an attempt is completed, a quiz made only of objective questions is scored automatically; quizzes with essay or file-upload questions are left for the instructor.
+
+## Business Rule Enforcement
+
+Every rule is enforced by the database itself (constraints in `schema/`, triggers in `triggers.sql`), so the API, psql and any other client follow the same rules. `test_business_rules.sql` demonstrates each one.
+
+| Rule | How it is enforced |
+|---|---|
+| BR-1 Capacity | `trg_PreventOverEnrollment` locks the offering and counts seat-holding enrollments (Pending, Enrolled, Completed). `trg_UpdateEnrollmentCount` keeps `CurrentEnrollment` correct on insert, status change and delete, so dropping frees the seat. |
+| BR-2 Prerequisites | `trg_ValidateEnrollment` requires a passing grade (D or better) in every prerequisite. `trg_PreventPrerequisiteCycle` blocks circular chains. |
+| BR-1/BR-2 override | An administrator runs `SET LOCAL lms.admin_override = 'on';` inside the enrollment transaction. |
+| BR-3 Once per term | `trg_ValidateEnrollment` rejects a second active enrollment in any section of the same course in the same term. |
+| BR-4 Instructor in charge | `InstructorID NOT NULL` plus `trg_ValidateOfferingInstructor` (must hold the Instructor role). Inactive courses accept no enrollments. |
+| BR-5 Deadlines | `trg_ValidateSubmission` derives `IsLate` from the timestamps and rejects late work when `AllowLateSubmission` is false. `v_LateSubmission` logs the delay. |
+| BR-6 Value ranges | CHECK constraints (score >= 0, grade 0-100, letter grade on the scale) plus triggers that cap scores at the assignment/quiz `MaxPoints`. |
+| BR-7 Versioning | Every submission is kept; `VersionNumber` is assigned automatically and is unique per student and assignment. `v_OfficialSubmission` picks the last on-time version. |
+| BR-8 Weights | `trg_CheckAssignmentWeights` / `trg_CheckQuizWeights` cap an offering's combined weight at 100%. `fn_CalculateFinalGrade` and `v_CalculatedGrade` compute the weighted grade from graded work. |
+| BR-9 Roles | `UserRole` allows multiple roles; `fn_HasRole` is used to check that enrollees are students, instructors are instructors, TAs are TAs, and graders are on the offering's teaching staff. |
+| BR-10 One term per offering | `TermID NOT NULL` and `UNIQUE (CourseID, TermID, SectionNumber)`. |
+| BR-11 Ownership | Assignments, quizzes, modules (and their submissions, attempts, materials, questions) use `ON DELETE CASCADE`. Offerings with enrollment history cannot be deleted, which preserves academic records (UR-10). |
+| BR-12 Status transitions | Only Pending -> Enrolled -> (Completed, Dropped, Withdrawn); enrollments cannot be moved to another student or offering; `DropDate` is filled in automatically. |
+
+Role-based access to data (UR-7) is enforced by the API layer (`code/backend/server.js`), which checks the JWT role and course membership on every request.
+
+## Differences from the Submitted Final Report
+
+The code was revised after the Final Report (December 5, 2025). If the report is updated, these sections are affected:
+
+- **Data dictionary / ERD:** three new tables (UserRole, OfferingStaff, QuizQuestion), the `Pending` enrollment status, the LetterGrade CHECK, `ON DELETE CASCADE` on owned entities, and `UNIQUE (AssignmentID, StudentID, VersionNumber)` on Submission. The ERD should also show the Course -> CourseOffering relationship.
+- **Record counts:** Enrollment 27 (two students added to CS101 Fall 2025 so Query 1 has data), Submission 20 (+3 ungraded from `add_ungraded.sql`), plus UserRole 1, OfferingStaff 2, QuizQuestion 7.
+- **Seed data corrections:** every submission now belongs to a student enrolled in that offering and carries a real submission timestamp; three assignments were moved/renamed to match their offering and term; `A+` (not on the scale) became `A`; prerequisites were replaced with pairs that are consistent with the seeded enrollments.
+- **Triggers:** the two documented triggers still exist under the same names, but now count only seat-holding enrollments, lock the offering row, and support an admin override. Ten more triggers were added (see above).
+- **Queries (Section 2.2):** `analysis_queries.sql` now contains exactly the five queries the report describes (MAX/MIN, days late, fill rate, HAVING/ROUND, CASE/CURRENT_DATE). Query 4 ranks by percentage of MaxPoints. The old `report_queries.sql` was removed, so the screenshots should be retaken.
+- **Appendix B:** use `setup.sql` (one command) instead of running files one by one; the defaults (port 5432, password `postgres`) now match `docker-compose.yml`.
 
 ## Choice of DBMS
 

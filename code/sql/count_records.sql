@@ -35,4 +35,13 @@ SELECT 'Grade', COUNT(*)
 FROM Grade
 UNION ALL
 SELECT 'CoursePrerequisite', COUNT(*)
-FROM CoursePrerequisite;
+FROM CoursePrerequisite
+UNION ALL
+SELECT 'UserRole', COUNT(*)
+FROM UserRole
+UNION ALL
+SELECT 'OfferingStaff', COUNT(*)
+FROM OfferingStaff
+UNION ALL
+SELECT 'QuizQuestion', COUNT(*)
+FROM QuizQuestion;
