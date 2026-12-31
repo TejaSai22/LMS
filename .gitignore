@@ -1,8 +1,11 @@
-# Ignore Node.js dependencies
-backend/node_modules
+# Node.js dependencies (anywhere in the repo)
+node_modules/
 
-# Ignore log files
+# Log and debug output
 *.log
+login_debug.txt
 
-# Ignore environment variables
-backend/.env
+# Environment variables / secrets (copy .env.example to .env locally)
+.env
+.env.*
+!.env.example

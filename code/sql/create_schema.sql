@@ -1,33 +1,40 @@
 --
 -- Master Schema Creation Script
--- This script runs all individual schema definition files.
+-- Runs all individual schema definition files.
+-- Paths are relative to this file (\ir), so it works from any directory:
+--     psql -d lms_db -f code/sql/create_schema.sql
 --
 
 -- Core Entities
-\i code/sql/schema/01_user.sql
-\i code/sql/schema/02_course.sql
-\i code/sql/schema/03_term.sql
-\i code/sql/schema/04_course_offering.sql
-\i code/sql/schema/05_enrollment.sql
+\ir schema/01_user.sql
+\ir schema/02_course.sql
+\ir schema/03_term.sql
+\ir schema/04_course_offering.sql
+\ir schema/05_enrollment.sql
 
 -- Academic Entities
-\i code/sql/schema/06_assignment.sql
-\i code/sql/schema/07_submission.sql
-\i code/sql/schema/08_quiz.sql
-\i code/sql/schema/09_quiz_attempt.sql
+\ir schema/06_assignment.sql
+\ir schema/07_submission.sql
+\ir schema/08_quiz.sql
+\ir schema/09_quiz_attempt.sql
 
 -- Content Entities
-\i code/sql/schema/10_module.sql \i code/sql/schema/11_material.sql
+\ir schema/10_module.sql
+\ir schema/11_material.sql
 
--- Grading Entity
-\i code/sql/schema/12_grade.sql
-\i code/sql/schema/13_course_prerequisite.sql
+-- Grading and Curriculum Entities
+\ir schema/12_grade.sql
+\ir schema/13_course_prerequisite.sql
 
--- Views, Indexes, and Triggers
-\i code/sql/views.sql
-\i code/sql/indexes.sql
-\i code/sql/triggers.sql
+-- Roles, Teaching Staff, and Question Bank (BR-9, UR-9, UR-5)
+\ir schema/14_user_role.sql
+\ir schema/15_offering_staff.sql
+\ir schema/16_quiz_question.sql
 
--- Seed Data (Optional - run separately or uncomment)
--- \i code/sql/seed_final.sql
--- \i code/sql/seed_extended.sql
+-- Functions, Views, Indexes, and Triggers (functions first: the others depend on them)
+\ir functions.sql
+\ir views.sql
+\ir indexes.sql
+\ir triggers.sql
+
+-- Seed data is loaded separately; see setup.sql for the full build.

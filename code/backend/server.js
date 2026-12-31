@@ -27,6 +27,17 @@ pool.query('SELECT NOW()', (err, res) => {
   }
 });
 
+// Errors raised by database rules (triggers, CHECK/UNIQUE/FK/NOT NULL constraints) are the
+// client's fault, so they are returned as 400 with the database's explanation.
+const CLIENT_DB_ERRORS = new Set(['P0001', '23502', '23503', '23505', '23514', '22P02']);
+const sendDbError = (res, err, fallbackMessage) => {
+  if (CLIENT_DB_ERRORS.has(err.code)) return res.status(400).send(err.message);
+  console.error(err.stack);
+  return res.status(500).send(fallbackMessage);
+};
+
+const VALID_ROLES = ['Student', 'Instructor', 'TA', 'Admin'];
+
 // Middleware to protect routes and check roles
 const authorize = (roles = []) => {
   if (typeof roles === 'string') {
@@ -66,8 +77,7 @@ app.get('/api/courses', async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM Course');
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching courses');
+    sendDbError(res, err, 'Error fetching courses');
   }
 });
 
@@ -80,8 +90,7 @@ app.get('/api/courses/:courseId', async (req, res) => {
     }
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching course');
+    sendDbError(res, err, 'Error fetching course');
   }
 });
 
@@ -99,8 +108,7 @@ app.post('/api/courses/:courseOfferingId/assignments', authorize('Instructor'), 
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating assignment');
+    sendDbError(res, err, 'Error creating assignment');
   }
 });
 
@@ -116,8 +124,7 @@ app.get('/api/courses/:courseOfferingId/assignments', authorize(), async (req, r
     const { rows } = await pool.query('SELECT * FROM Assignment WHERE OfferingID = $1', [courseOfferingId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching assignments');
+    sendDbError(res, err, 'Error fetching assignments');
   }
 });
 
@@ -134,8 +141,7 @@ app.get('/api/assignments/:assignmentId', authorize(), async (req, res) => {
     if (!isInstructor && !isEnrolled) return res.status(403).send('You are not authorized to view this assignment');
     res.json(assignment);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching assignment');
+    sendDbError(res, err, 'Error fetching assignment');
   }
 });
 
@@ -154,8 +160,7 @@ app.put('/api/assignments/:assignmentId', authorize('Instructor'), async (req, r
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error updating assignment');
+    sendDbError(res, err, 'Error updating assignment');
   }
 });
 
@@ -170,8 +175,7 @@ app.delete('/api/assignments/:assignmentId', authorize('Instructor'), async (req
     await pool.query('DELETE FROM Assignment WHERE AssignmentID = $1', [assignmentId]);
     res.sendStatus(204);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error deleting assignment');
+    sendDbError(res, err, 'Error deleting assignment');
   }
 });
 
@@ -181,22 +185,19 @@ app.post('/api/assignments/:assignmentId/submissions', authorize('Student'), asy
     const { assignmentId } = req.params;
     const studentId = req.user.userId;
     const { FileURL, SubmissionText } = req.body;
-    const assignmentResult = await pool.query('SELECT OfferingID, DueDate FROM Assignment WHERE AssignmentID = $1', [assignmentId]);
+    const assignmentResult = await pool.query('SELECT OfferingID FROM Assignment WHERE AssignmentID = $1', [assignmentId]);
     if (assignmentResult.rows.length === 0) return res.status(404).send('Assignment not found');
-    const { offeringid, duedate } = assignmentResult.rows[0];
+    const { offeringid } = assignmentResult.rows[0];
     const enrollmentResult = await pool.query('SELECT * FROM Enrollment WHERE OfferingID = $1 AND StudentID = $2', [offeringid, studentId]);
     if (enrollmentResult.rows.length === 0) return res.status(403).send('You are not enrolled in the course for this assignment');
-    const isLate = new Date() > new Date(duedate);
-    const versionResult = await pool.query('SELECT MAX(VersionNumber) as max_version FROM Submission WHERE AssignmentID = $1 AND StudentID = $2', [assignmentId, studentId]);
-    const nextVersion = (versionResult.rows[0].max_version || 0) + 1;
+    // IsLate and VersionNumber are set by the trg_ValidateSubmission trigger (BR-5, BR-7)
     const { rows } = await pool.query(
-      'INSERT INTO Submission (AssignmentID, StudentID, FileURL, SubmissionText, IsLate, VersionNumber) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-      [assignmentId, studentId, FileURL, SubmissionText, isLate, nextVersion]
+      'INSERT INTO Submission (AssignmentID, StudentID, FileURL, SubmissionText) VALUES ($1, $2, $3, $4) RETURNING *',
+      [assignmentId, studentId, FileURL, SubmissionText]
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating submission');
+    sendDbError(res, err, 'Error creating submission');
   }
 });
 
@@ -221,8 +222,7 @@ app.get('/api/assignments/:assignmentId/submissions', authorize(), async (req, r
     }
     return res.status(403).send('You are not authorized to view submissions for this assignment');
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching submissions');
+    sendDbError(res, err, 'Error fetching submissions');
   }
 });
 
@@ -241,8 +241,7 @@ app.patch('/api/submissions/:submissionId', authorize('Instructor'), async (req,
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error grading submission');
+    sendDbError(res, err, 'Error grading submission');
   }
 });
 
@@ -260,8 +259,7 @@ app.post('/api/courses/:courseOfferingId/quizzes', authorize('Instructor'), asyn
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating quiz');
+    sendDbError(res, err, 'Error creating quiz');
   }
 });
 
@@ -277,8 +275,7 @@ app.get('/api/courses/:courseOfferingId/quizzes', authorize(), async (req, res) 
     const { rows } = await pool.query('SELECT * FROM Quiz WHERE OfferingID = $1', [courseOfferingId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching quizzes');
+    sendDbError(res, err, 'Error fetching quizzes');
   }
 });
 
@@ -295,8 +292,7 @@ app.get('/api/quizzes/:quizId', authorize(), async (req, res) => {
     if (!isInstructor && !isEnrolled) return res.status(403).send('You are not authorized to view this quiz');
     res.json(quiz);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching quiz');
+    sendDbError(res, err, 'Error fetching quiz');
   }
 });
 
@@ -315,8 +311,7 @@ app.put('/api/quizzes/:quizId', authorize('Instructor'), async (req, res) => {
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error updating quiz');
+    sendDbError(res, err, 'Error updating quiz');
   }
 });
 
@@ -331,8 +326,7 @@ app.delete('/api/quizzes/:quizId', authorize('Instructor'), async (req, res) => 
     await pool.query('DELETE FROM Quiz WHERE QuizID = $1', [quizId]);
     res.sendStatus(204);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error deleting quiz');
+    sendDbError(res, err, 'Error deleting quiz');
   }
 });
 
@@ -355,8 +349,7 @@ app.post('/api/quizzes/:quizId/attempts', authorize('Student'), async (req, res)
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error starting quiz attempt');
+    sendDbError(res, err, 'Error starting quiz attempt');
   }
 });
 
@@ -375,8 +368,7 @@ app.patch('/api/attempts/:attemptId', authorize('Student'), async (req, res) => 
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error submitting quiz attempt');
+    sendDbError(res, err, 'Error submitting quiz attempt');
   }
 });
 
@@ -401,8 +393,7 @@ app.get('/api/quizzes/:quizId/attempts', authorize(), async (req, res) => {
     }
     return res.status(403).send('You are not authorized to view attempts for this quiz');
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching quiz attempts');
+    sendDbError(res, err, 'Error fetching quiz attempts');
   }
 });
 
@@ -421,8 +412,7 @@ app.patch('/api/attempts/:attemptId/grade', authorize('Instructor'), async (req,
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error grading quiz attempt');
+    sendDbError(res, err, 'Error grading quiz attempt');
   }
 });
 
@@ -445,8 +435,7 @@ app.post('/api/courses/:courseOfferingId/modules', authorize('Instructor'), asyn
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating module');
+    sendDbError(res, err, 'Error creating module');
   }
 });
 
@@ -467,8 +456,7 @@ app.get('/api/courses/:courseOfferingId/modules', authorize(), async (req, res) 
     const { rows } = await pool.query('SELECT * FROM Module WHERE OfferingID = $1 ORDER BY SequenceNumber', [courseOfferingId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching modules');
+    sendDbError(res, err, 'Error fetching modules');
   }
 });
 
@@ -505,8 +493,7 @@ app.put('/api/modules/:moduleId', authorize('Instructor'), async (req, res) => {
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error updating module');
+    sendDbError(res, err, 'Error updating module');
   }
 });
 
@@ -534,8 +521,7 @@ app.delete('/api/modules/:moduleId', authorize('Instructor'), async (req, res) =
     await pool.query('DELETE FROM Module WHERE ModuleID = $1', [moduleId]);
     res.sendStatus(204); // No Content
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error deleting module');
+    sendDbError(res, err, 'Error deleting module');
   }
 });
 
@@ -562,8 +548,7 @@ app.post('/api/modules/:moduleId/materials', authorize('Instructor'), async (req
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating material');
+    sendDbError(res, err, 'Error creating material');
   }
 });
 
@@ -588,8 +573,7 @@ app.get('/api/modules/:moduleId/materials', authorize(), async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM Material WHERE ModuleID = $1 ORDER BY SequenceNumber', [moduleId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching materials');
+    sendDbError(res, err, 'Error fetching materials');
   }
 });
 
@@ -614,8 +598,7 @@ app.put('/api/materials/:materialId', authorize('Instructor'), async (req, res) 
     );
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error updating material');
+    sendDbError(res, err, 'Error updating material');
   }
 });
 
@@ -632,8 +615,7 @@ app.delete('/api/materials/:materialId', authorize('Instructor'), async (req, re
     await pool.query('DELETE FROM Material WHERE MaterialID = $1', [materialId]);
     res.sendStatus(204);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error deleting material');
+    sendDbError(res, err, 'Error deleting material');
   }
 });
 
@@ -643,8 +625,7 @@ app.get('/api/users', authorize('Admin'), async (req, res) => {
     const { rows } = await pool.query('SELECT UserID, FirstName, LastName, Email, Role, DateCreated, LastLogin, IsActive FROM "User"');
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching users');
+    sendDbError(res, err, 'Error fetching users');
   }
 });
 
@@ -662,24 +643,24 @@ app.get('/api/users/:userId/courses', authorize(), async (req, res) => {
     const { rows } = await pool.query(query, [userId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching user courses');
+    sendDbError(res, err, 'Error fetching user courses');
   }
 });
 
-app.post('/api/users', async (req, res) => {
+app.post('/api/users', authorize('Admin'), async (req, res) => {
   try {
     const { FirstName, LastName, Email, Password, Role } = req.body;
+    if (!FirstName || !LastName || !Email || !Password) return res.status(400).send('FirstName, LastName, Email and Password are required');
+    if (!VALID_ROLES.includes(Role)) return res.status(400).send(`Role must be one of: ${VALID_ROLES.join(', ')}`);
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(Password, salt);
     const { rows } = await pool.query(
-      'INSERT INTO "User" (FirstName, LastName, Email, PasswordHash, Role) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      'INSERT INTO "User" (FirstName, LastName, Email, PasswordHash, Role) VALUES ($1, $2, $3, $4, $5) RETURNING UserID, FirstName, LastName, Email, Role, DateCreated, IsActive',
       [FirstName, LastName, Email, hashedPassword, Role]
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating user');
+    sendDbError(res, err, 'Error creating user');
   }
 });
 
@@ -692,8 +673,7 @@ app.post('/api/enrollments', authorize(['Admin', 'Instructor']), async (req, res
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error creating enrollment');
+    sendDbError(res, err, 'Error creating enrollment');
   }
 });
 
@@ -708,8 +688,7 @@ app.post('/api/login', async (req, res) => {
     const token = jwt.sign({ userId: user.userid, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
     res.json({ token });
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error logging in');
+    sendDbError(res, err, 'Error logging in');
   }
 });
 
@@ -720,8 +699,7 @@ app.get('/api/analytics/instructor-load', authorize('Admin'), async (req, res) =
     const { rows } = await pool.query('SELECT * FROM v_InstructorLoad');
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching instructor load');
+    sendDbError(res, err, 'Error fetching instructor load');
   }
 });
 
@@ -730,8 +708,7 @@ app.get('/api/analytics/course-performance', authorize(['Admin', 'Instructor']),
     const { rows } = await pool.query('SELECT * FROM v_CoursePerformance');
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching course performance');
+    sendDbError(res, err, 'Error fetching course performance');
   }
 });
 
@@ -746,8 +723,7 @@ app.get('/api/students/:studentId/transcript', authorize(['Admin', 'Student']), 
     const { rows } = await pool.query('SELECT * FROM v_StudentTranscript WHERE StudentID = $1', [studentId]);
     res.json(rows);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching transcript');
+    sendDbError(res, err, 'Error fetching transcript');
   }
 });
 
@@ -774,8 +750,7 @@ app.post('/api/enrollments/:enrollmentId/grade', authorize('Instructor'), async 
     );
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error submitting grade');
+    sendDbError(res, err, 'Error submitting grade');
   }
 });
 
@@ -803,8 +778,7 @@ app.get('/api/enrollments/:enrollmentId/grade', authorize(), async (req, res) =>
     if (rows.length === 0) return res.status(404).send('Grade not found');
     res.json(rows[0]);
   } catch (err) {
-    console.error(err.stack);
-    res.status(500).send('Error fetching grade');
+    sendDbError(res, err, 'Error fetching grade');
   }
 });
 

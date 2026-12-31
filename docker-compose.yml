@@ -1,17 +1,19 @@
-version: '3.8'
 services:
   db:
     image: postgres:15
     container_name: lms_postgres
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: teja1234
+      # Set POSTGRES_PASSWORD in your shell or a root .env file; defaults to "postgres" for local use
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: lms_db
     ports:
-      - "5433:5432"
+      # Host port defaults to 5432; set LMS_DB_PORT=5433 if a local PostgreSQL already uses 5432
+      - "${LMS_DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - .:/app
+    working_dir: /app
 
 volumes:
   postgres_data:

@@ -1,5 +1,6 @@
 -- Create a custom ENUM type for enrollment status
-CREATE TYPE enrollment_status AS ENUM ('Enrolled', 'Dropped', 'Completed', 'Withdrawn');
+-- 'Pending' supports the BR-12 lifecycle: Pending -> Enrolled -> (Completed | Dropped | Withdrawn)
+CREATE TYPE enrollment_status AS ENUM ('Pending', 'Enrolled', 'Dropped', 'Completed', 'Withdrawn');
 
 -- Create the Enrollment table
 CREATE TABLE Enrollment (

@@ -3,8 +3,8 @@
 -- This script populates the database with a larger, more comprehensive dataset.
 --
 
--- Insert Users (25 records)
--- 5 Instructors, 20 Students
+-- Insert Users (21 records)
+-- UserIDs 1-5: Instructors, 6-20: Students, 21: Admin
 -- Password for all users is 'password' (hashed: $2b$10$MqxcwXvQi3Jv1OR3DiV/9ezWIhFGRk1HBndtFbpZbkwG6mIbvZ12e)
 INSERT INTO "User" (FirstName, LastName, Email, PasswordHash, Role) VALUES
 ('Michael', 'Johnson', 'michael.johnson@university.edu', '$2b$10$MqxcwXvQi3Jv1OR3DiV/9ezWIhFGRk1HBndtFbpZbkwG6mIbvZ12e', 'Instructor'),
@@ -46,8 +46,8 @@ INSERT INTO Course (CourseCode, CourseName, Description, CreditHours, Department
 ('HIST301', 'American History: 1865 to Present', 'A study of the United States from the end of the Civil War to modern times.', 3.0, 'History'),
 ('ART100', 'Introduction to Art History', 'A survey of Western art from the ancient world to the present.', 3.0, 'Art History');
 
--- Insert Course Offerings (20 records)
--- Insert Course Offerings (18 records)
+-- Insert Course Offerings (18 records; 2 more are added in seed_extended.sql for a total of 20)
+-- OfferingIDs follow insertion order: 1-4 CS101, 5-8 MATH203, 9-11 PHYS101, 12-14 ENGL220, 15-16 HIST301, 17-18 ART100
 INSERT INTO CourseOffering (CourseID, TermID, InstructorID, SectionNumber, MaxEnrollment) VALUES
 (1, 1, 1, '001', 50), (1, 2, 2, '001', 50), (1, 3, 1, '001', 60), (1, 4, 2, '002', 60),
 (2, 1, 3, 'A', 35), (2, 2, 3, 'A', 40), (2, 3, 4, 'B', 40), (2, 4, 4, 'B', 40),
@@ -56,14 +56,16 @@ INSERT INTO CourseOffering (CourseID, TermID, InstructorID, SectionNumber, MaxEn
 (5, 1, 4, 'H1', 45), (5, 3, 4, 'H1', 50),
 (6, 2, 5, 'AH1', 80), (6, 4, 5, 'AH1', 80);
 
--- Insert Enrollments (at least 20 records)
--- Enrolling students 6-25 into various course offerings
+-- Insert Enrollments (27 records)
+-- Students (UserIDs 6-20) enrolling in course offerings. Capacity, role, prerequisite, and
+-- once-per-term rules are checked by triggers on insert.
 INSERT INTO Enrollment (StudentID, OfferingID) VALUES
 (6, 1), (7, 1), (8, 1), (9, 1), (10, 1),
 (11, 2), (12, 2), (13, 2), (14, 2), (15, 2),
 (16, 5), (17, 5), (18, 5), (19, 5), (20, 5),
 (6, 6), (7, 7), (8, 8), (9, 9), (10, 10),
-(11, 11), (12, 12), (13, 13), (14, 14), (15, 15);
+(11, 11), (12, 12), (13, 13), (14, 14), (15, 15),
+(9, 3), (10, 3);
 
 -- Insert Assignments (20 records)
 INSERT INTO Assignment (OfferingID, Title, Description, MaxPoints, DueDate, WeightPercentage) VALUES
@@ -83,31 +85,42 @@ INSERT INTO Assignment (OfferingID, Title, Description, MaxPoints, DueDate, Weig
 (11, 'PHYS101 Lab 3', 'Newtons Laws.', 50, '2025-10-02', 5),
 (12, 'ENGL220 Essay 1', 'Analysis of Beowulf.', 100, '2025-02-20', 25),
 (12, 'ENGL220 Essay 2', 'Shakespearean Sonnet Analysis.', 100, '2025-04-10', 25),
-(14, 'HIST301 Research Paper Proposal', 'Submit a topic and preliminary bibliography.', 50, '2026-02-28', 10),
+(14, 'ENGL220 Research Paper Proposal', 'Submit a topic and preliminary bibliography.', 50, '2026-02-28', 10),
 (15, 'HIST301 Midterm Exam', 'Exam covering Reconstruction to WWII.', 100, '2024-10-25', 30),
-(16, 'ART100 Museum Visit Report', 'Report on a visit to a local art museum.', 100, '2025-11-15', 20),
-(17, 'ART100 Final Paper', 'Research paper on a Renaissance artist.', 150, '2026-04-20', 30);
+(16, 'HIST301 Museum Visit Report', 'Report on a visit to a local history museum.', 100, '2025-11-15', 20),
+(18, 'ART100 Final Paper', 'Research paper on a Renaissance artist.', 150, '2026-04-20', 30);
 
 -- Insert Submissions (20 records)
--- Students 6-15 submitting to various assignments
-INSERT INTO Submission (AssignmentID, StudentID, FileURL, IsLate, VersionNumber, Score) VALUES
-(1, 6, '/sub/cs101_hw1_s6.zip', false, 1, 95),
-(1, 7, '/sub/cs101_hw1_s7.zip', false, 1, 88),
-(2, 6, '/sub/cs101_hw2_s6.zip', false, 1, 92),
-(2, 8, '/sub/cs101_hw2_s8.zip', true, 2, 75),
-(4, 9, '/sub/cs101_midterm_s9.zip', false, 1, 180),
-(4, 10, '/sub/cs101_midterm_s10.zip', false, 1, 165),
-(6, 16, '/sub/math203_hw1_s16.pdf', false, 1, 100),
-(6, 17, '/sub/math203_hw1_s17.pdf', false, 1, 94),
-(7, 18, '/sub/math203_hw2_s18.pdf', false, 1, 85),
-(9, 19, '/sub/math203_hw3_s19.pdf', true, 1, 80),
-(11, 6, '/sub/phys101_lab1_s6.pdf', false, 1, 45),
-(11, 7, '/sub/phys101_lab1_s7.pdf', false, 1, 48),
-(12, 11, '/sub/phys101_lab2_s11.pdf', false, 1, 50),
-(15, 12, '/sub/engl220_essay1_s12.docx', false, 1, 82),
-(15, 13, '/sub/engl220_essay1_s13.docx', false, 1, 91),
-(16, 14, '/sub/engl220_essay2_s14.docx', true, 1, 78),
-(17, 15, '/sub/hist301_proposal_s15.pdf', false, 1, 45),
-(18, 16, '/sub/hist301_midterm_s16.pdf', false, 1, 88),
-(19, 17, '/sub/art100_report_s17.docx', false, 1, 92),
-(20, 18, '/sub/art100_paper_s18.docx', false, 1, 135);
+-- Every submission is by a student enrolled in that assignment's offering.
+-- IsLate and VersionNumber are set by trg_ValidateSubmission from the timestamps (BR-5, BR-7).
+-- Student 8 submits CS101 HW2 twice: version 1 on time, version 2 after the deadline.
+INSERT INTO Submission (AssignmentID, StudentID, SubmissionDate, FileURL, Score) VALUES
+(1, 6, '2024-09-09 20:15', '/sub/cs101_hw1_s6.zip', 95),
+(1, 7, '2024-09-09 22:40', '/sub/cs101_hw1_s7.zip', 88),
+(2, 6, '2024-09-23 18:00', '/sub/cs101_hw2_s6.zip', 92),
+(2, 8, '2024-09-22 21:00', '/sub/cs101_hw2_s8_v1.zip', 70),
+(2, 8, '2024-09-25 09:30', '/sub/cs101_hw2_s8_v2.zip', 75),
+(3, 11, '2025-02-14 17:00', '/sub/cs101_hw3_s11.zip', 90),
+(4, 9, '2025-10-19 21:10', '/sub/cs101_midterm_s9.zip', 180),
+(4, 10, '2025-10-18 16:45', '/sub/cs101_midterm_s10.zip', 165),
+(6, 16, '2024-09-11 19:00', '/sub/math203_hw1_s16.pdf', 100),
+(6, 17, '2024-09-11 21:30', '/sub/math203_hw1_s17.pdf', 94),
+(7, 18, '2024-09-25 16:00', '/sub/math203_hw2_s18.pdf', 85),
+(9, 7, '2025-10-16 10:00', '/sub/math203_hw3_s7.pdf', 80),
+(11, 9, '2024-09-04 15:00', '/sub/phys101_lab1_s9.pdf', 45),
+(12, 9, '2024-09-18 15:00', '/sub/phys101_lab2_s9.pdf', 48),
+(13, 10, '2025-03-09 12:00', '/sub/phys101_midterm_s10.pdf', 88),
+(14, 11, '2025-10-01 14:00', '/sub/phys101_lab3_s11.pdf', 47),
+(15, 12, '2025-02-19 23:00', '/sub/engl220_essay1_s12.docx', 82),
+(16, 12, '2025-04-12 11:00', '/sub/engl220_essay2_s12.docx', 78),
+(17, 14, '2026-02-27 20:00', '/sub/engl220_proposal_s14.pdf', 45),
+(18, 15, '2024-10-24 18:00', '/sub/hist301_midterm_s15.pdf', 88);
+
+-- Record who graded each scored submission (the offering's instructor) and when
+UPDATE Submission s
+SET GradedByID = co.InstructorID,
+    GradedDate = s.SubmissionDate + INTERVAL '3 days'
+FROM Assignment a
+JOIN CourseOffering co ON co.OfferingID = a.OfferingID
+WHERE a.AssignmentID = s.AssignmentID
+  AND s.Score IS NOT NULL;
